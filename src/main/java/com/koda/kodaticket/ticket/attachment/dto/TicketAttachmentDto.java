@@ -17,8 +17,8 @@ public interface TicketAttachmentDto {
       long fileSize,
       Instant createdAt) {
     public static response from(TicketAttachment attachment) {
-      return new response(attachment.id(), attachment.ticketId(), attachment.originalFilename(),
-          attachment.contentType(), attachment.fileSize(), attachment.createdAt());
+      return new response(attachment.getId(), attachment.getTicketId(), attachment.getOriginalFilename(),
+          attachment.getContentType(), attachment.getFileSize(), attachment.getCreatedAt());
     }
   }
 }

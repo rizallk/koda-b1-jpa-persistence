@@ -40,7 +40,6 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
       long durationMs = TimeUnit.NANOSECONDS.toMillis(
           System.nanoTime() - startTime);
 
-      // api/v1/product/{id}
       Object route = request.getAttribute(HandlerMapping.BEST_MATCHING_PATH_PATTERN_ATTRIBUTE);
       String routeName = route == null ? "unmapped" : route.toString();
 

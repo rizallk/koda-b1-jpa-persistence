@@ -7,14 +7,15 @@ GET {{baseUrl}}/tickets/all
 GET {{baseUrl}}/tickets?afterId=1&size=2
 
 ### Get ticket by id
-GET {{baseUrl}}/tickets/-999
+GET {{baseUrl}}/tickets/2
 
 ### Add ticket
 POST {{baseUrl}}/tickets
 Content-Type: application/json
 
 {
-  "ticketNumber": "TKT-2026-002",
+  "ticketNumber": "TKT-2026-005",
+  "categoryId": 2,
   "title": "Aplikasi crash saat upload lampiran PDF",
   "description": "Terjadi error 500 ketika ukuran file melebihi 5MB di halaman pengajuan.",
   "reporterName": "Rizal Kadamong",
@@ -23,11 +24,12 @@ Content-Type: application/json
 }
 
 ### Update ticket
-PUT {{baseUrl}}/tickets/1
+PUT {{baseUrl}}/tickets/5
 Content-Type: application/json
 
 {
   "ticketNumber": "TKT-2026-001",
+  "categoryId": 2,
   "title": "Aplikasi crash saat upload lampiran PDF",
   "description": "Batas ukuran file sudah diperbaiki menjadi 10MB dan ditangani dengan validasi.",
   "reporterName": "Rizal Kadamong",
@@ -37,4 +39,4 @@ Content-Type: application/json
 }
 
 ### Delete ticket
-DELETE {{baseUrl}}/tickets/1
+DELETE {{baseUrl}}/tickets/5

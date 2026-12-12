@@ -21,20 +21,20 @@ import com.koda.kodaticket.storage.service.FileStorageService;
 import com.koda.kodaticket.storage.service.FileValidationService;
 import com.koda.kodaticket.ticket.attachment.model.AttachmentDownload;
 import com.koda.kodaticket.ticket.attachment.model.TicketAttachment;
-import com.koda.kodaticket.ticket.attachment.repository.AttachmentRepository;
 import com.koda.kodaticket.ticket.exception.TicketNotFoundException;
 import com.koda.kodaticket.ticket.repository.TicketRepository;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class TicketAttachmentService {
+
   private final TicketRepository ticketRepository;
 
-  private final AttachmentRepository attachmentRepository;
+  private final AttachmentMetadataService metadataService;
 
   private final FileValidationService validationService;
 
@@ -46,86 +46,58 @@ public class TicketAttachmentService {
   // untuk setiap instance aplikasi.
   private final Semaphore processingPermits = new Semaphore(4);
 
-  public TicketAttachment upload(
-      long ticketId,
-      MultipartFile file) {
-
-    // 1. Memastikan produk tersedia.
+  // UPLOAD
+  public TicketAttachment upload(Long ticketId, MultipartFile file) {
+    // 1. Memastikan ticket valid dan tersedia.
     requireTicket(ticketId);
 
-    // 2. Melakukan validasi awal.
+    // 2. Melakukan validasi awal request/file.
     var allowedType = validationService.validateRequest(file);
 
     // 3. Membatasi concurrent file processing.
-    if (!processingPermits.tryAcquire()) {
-
+    boolean acquired = processingPermits.tryAcquire();
+    if (!acquired) {
       throw new AttachmentException(
           HttpStatus.SERVICE_UNAVAILABLE,
           "File processing is busy. Please try again later");
     }
 
     Path stagedFile = null;
-
     try {
-
       // 4. Membuat temporary staging file.
-      stagedFile = Files.createTempFile(
-          "kodaticket-upload-",
-          ".tmp");
+      stagedFile = Files.createTempFile("kodaticket-upload-", ".tmp");
 
       // 5. Menyalin file dengan batas ukuran aktual.
-      long actualSize = copyBounded(
-          file,
-          stagedFile);
+      long actualSize = copyBounded(file, stagedFile);
 
-      // 6. Memeriksa tipe dan struktur file.
-      validationService.validateContent(
-          stagedFile,
-          allowedType);
+      // 6. Memeriksa tipe dan struktur konten file.
+      validationService.validateContent(stagedFile, allowedType);
 
       // 7. Membuat identifier dari server.
       UUID fileId = UUID.randomUUID();
 
-      // 8. Menyimpan metadata sebagai immutable object.
-      var attachment = new TicketAttachment(
-          fileId,
+      // 8. Menyusun metadata attachment.
+      var attachment = new TicketAttachment(fileId,
           ticketId,
           file.getOriginalFilename(),
           allowedType.contentType(),
           actualSize,
           Instant.now());
 
-      // 9. Menyimpan file yang sudah divalidasi.
-      storageService.store(
-          fileId,
-          stagedFile);
+      // 9. Menyimpan file ke storage.
+      storageService.store(fileId, stagedFile);
 
-      // 10. Menyimpan metadata.
+      TicketAttachment savedAttachment;
+
       try {
-
-        if (!attachmentRepository
-            .insertIfAbsent(attachment)) {
-
-          throw new IllegalStateException(
-              "Attachment identifier already exists");
-        }
-
+        // Transaction metadata dimulai pada bean yang berbeda.
+        savedAttachment = metadataService.create(attachment);
       } catch (RuntimeException e) {
-
-        // Compensation jika metadata gagal disimpan.
-        try {
-
-          storageService.delete(fileId);
-
-        } catch (IOException cleanupError) {
-
-          e.addSuppressed(cleanupError);
-
-          log.error(
-              "Attachment compensation failed",
-              cleanupError);
-        }
-
+        // Compensation setelah rollback ditangani AttachmentMetadataService.
+        log.error(
+            "Attachment metadata transaction failed: fileId={}",
+            fileId,
+            e);
         throw e;
       }
 
@@ -135,58 +107,42 @@ public class TicketAttachmentService {
           ticketId,
           actualSize);
 
-      return attachment;
+      return savedAttachment;
 
     } catch (IOException e) {
-
-      throw new UncheckedIOException(
-          "Unable to process attachment",
-          e);
+      throw new UncheckedIOException("Unable to process attachment", e);
 
     } finally {
-
-      // 11. Bersihkan temporary file.
+      // 12. Bersihkan temporary staging file & kembalikan permit.
       cleanup(stagedFile);
-
-      // 12. Kembalikan permit meskipun proses gagal.
-      processingPermits.release();
+      if (acquired) {
+        processingPermits.release();
+      }
     }
   }
 
-  public AttachmentDownload download(
-      long ticketId,
-      UUID fileId) {
-
-    // Memastikan produk masih tersedia.
+  // DOWNLOAD
+  public AttachmentDownload download(Long ticketId, UUID fileId) {
+    // Memastikan produk valid dan masih tersedia.
     requireTicket(ticketId);
 
-    // Mencari metadata dan memastikan file milik produk.
-    TicketAttachment attachment = attachmentRepository.findById(fileId)
-
-        .filter(item -> item.ticketId() == ticketId)
-
+    // Mencari metadata dan memastikan file milik produk yang dimaksud.
+    TicketAttachment attachment = metadataService.find(fileId, ticketId)
         .orElseThrow(() -> new AttachmentException(
             HttpStatus.NOT_FOUND,
             "Attachment not found"));
 
     try {
-
       // Mengambil resource file berdasarkan UUID.
-      Resource resource = storageService.load(attachment.id());
-
-      return new AttachmentDownload(
-          attachment,
-          resource);
+      Resource resource = storageService.load(attachment.getId());
+      return new AttachmentDownload(attachment, resource);
 
     } catch (IOException e) {
-
-      throw new UncheckedIOException(
-          "Unable to load attachment",
-          e);
+      throw new UncheckedIOException("Unable to load attachment", e);
     }
   }
 
-  private void requireTicket(long ticketId) {
+  private void requireTicket(Long ticketId) {
     if (ticketId <= 0) {
       throw new AttachmentException(
           HttpStatus.BAD_REQUEST,
@@ -196,46 +152,34 @@ public class TicketAttachmentService {
         .orElseThrow(() -> new TicketNotFoundException(ticketId));
   }
 
-  private long copyBounded(
-      MultipartFile file,
-      Path destination)
-      throws IOException {
-
+  private long copyBounded(MultipartFile file, Path destination) throws IOException {
     long total = 0;
 
+    // Sesuaikan ke getMaxFileSizeBytes() jika FileStorageProperties memakai getter
+    // standar JavaBean.
     long maximum = properties.maxFileSizeBytes();
 
     try (
         InputStream input = file.getInputStream();
-
         OutputStream output = Files.newOutputStream(destination)) {
 
-      // Tidak membaca seluruh file ke memory.
+      // Tidak membaca seluruh file ke memory sekaligus.
       byte[] buffer = new byte[8192];
-
       int bytesRead;
 
       while ((bytesRead = input.read(buffer)) != -1) {
-
-        // Memastikan byte aktual tidak melebihi limit.
         if (bytesRead > maximum - total) {
-
           throw new AttachmentException(
               HttpStatus.CONTENT_TOO_LARGE,
               "File exceeds maximum allowed size");
         }
 
-        output.write(
-            buffer,
-            0,
-            bytesRead);
-
+        output.write(buffer, 0, bytesRead);
         total += bytesRead;
       }
     }
 
     if (total == 0) {
-
       throw new AttachmentException(
           HttpStatus.BAD_REQUEST,
           "File must not be empty");
@@ -245,21 +189,14 @@ public class TicketAttachmentService {
   }
 
   private void cleanup(Path stagedFile) {
-
     if (stagedFile == null) {
-
       return;
     }
 
     try {
-
       Files.deleteIfExists(stagedFile);
-
     } catch (IOException e) {
-
-      log.warn(
-          "Unable to clean upload staging file",
-          e);
+      log.warn("Unable to clean upload staging file", e);
     }
   }
 }

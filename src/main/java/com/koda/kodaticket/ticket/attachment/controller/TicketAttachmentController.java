@@ -44,7 +44,7 @@ public class TicketAttachmentController {
 
     URI location = UriComponentsBuilder
         .fromPath("/api/v1/tickets/{ticketId}" + "/attachment/{fileId}/download")
-        .buildAndExpand(ticketId, attachment.id())
+        .buildAndExpand(ticketId, attachment.getId())
         .toUri();
 
     return ResponseEntity.created(location).body(
@@ -64,39 +64,30 @@ public class TicketAttachmentController {
 
     // Menentukan nama file ketika di-download.
     String disposition = ContentDisposition
-
         .attachment()
-
         .filename(
-            metadata.originalFilename(),
+            metadata.getOriginalFilename(),
             StandardCharsets.UTF_8)
-
         .build()
         .toString();
 
     return ResponseEntity.ok()
-
         // Menentukan tipe file.
         .contentType(
             MediaType.parseMediaType(
-                metadata.contentType()))
-
+                metadata.getContentType()))
         // Menentukan ukuran file.
-        .contentLength(metadata.fileSize())
-
+        .contentLength(metadata.getFileSize())
         // Menginstruksikan browser untuk download.
         .header(
             HttpHeaders.CONTENT_DISPOSITION,
             disposition)
-
         // Mencegah MIME Type sniffing.
         .header(
             "X-Content-Type-Options",
             "nosniff")
-
         // Mencegah penyimpanan response pada cache.
         .cacheControl(CacheControl.noStore())
-
         // Mengirimkan resource file.
         .body(result.resource());
   }
