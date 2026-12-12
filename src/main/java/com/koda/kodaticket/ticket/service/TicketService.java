@@ -3,10 +3,13 @@ package com.koda.kodaticket.ticket.service;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentMap;
 
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import com.koda.kodaticket.category.model.Category;
+import com.koda.kodaticket.category.repository.CategoryRepository;
 import com.koda.kodaticket.common.aspect.TrackExecutionTime;
 import com.koda.kodaticket.ticket.config.TicketProperties;
 import com.koda.kodaticket.ticket.dto.TicketDto;
@@ -14,12 +17,14 @@ import com.koda.kodaticket.ticket.exception.InvalidTicketRequestException;
 import com.koda.kodaticket.ticket.model.Ticket;
 import com.koda.kodaticket.ticket.repository.TicketRepository;
 
+import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 
 @Service
 @RequiredArgsConstructor
 public class TicketService {
-  private final TicketRepository repository;
+  private final TicketRepository ticketRepository;
+  private final CategoryRepository categoryRepository;
   private final TicketProperties properties;
 
   public Optional<Ticket> findByIdViaSelfInvocation(long id) {
@@ -27,94 +32,112 @@ public class TicketService {
   }
 
   @TrackExecutionTime
+  @Transactional(readOnly = true)
   public Optional<Ticket> findById(long id) {
     validateId(id);
-    return repository.findById(id);
+    return ticketRepository.findWithCategoryById(id);
   }
 
   // Get all with pagination
   @TrackExecutionTime
+  @Transactional(readOnly = true)
   public TicketDto.page findPage(TicketDto.filterRequest filters) {
     if (filters.afterId() < 0) {
       throw new InvalidTicketRequestException("afterId tidak boleh negatif");
     }
 
     if (filters.size() < 1 || filters.size() > properties.maxPageSize()) {
-      throw new InvalidTicketRequestException("Page size must be between 1 and 100");
+      throw new InvalidTicketRequestException("Page size must be between 1 and " + properties.maxPageSize());
     }
 
-    List<Ticket> results = repository.findAfter(filters.afterId(), filters.size() + 1);
+    var pageable = PageRequest.of(0, filters.size() + 1);
+
+    List<Ticket> results = ticketRepository.findByIdGreaterThanOrderByIdAsc(filters.afterId(), pageable);
 
     boolean hasMore = results.size() > filters.size();
     List<Ticket> items = hasMore ? results.subList(0, filters.size()) : results;
 
-    Long nextCursor = hasMore ? items.getLast().id() : null;
+    Long nextCursor = hasMore ? items.getLast().getId() : null;
 
     return new TicketDto.page(items, nextCursor);
   }
 
   @TrackExecutionTime
-  public Ticket create(Ticket ticket) {
-    Objects.requireNonNull(ticket, "Ticket tidak boleh null");
+  @Transactional
+  public Ticket create(TicketDto.request req) {
+    Objects.requireNonNull(req, "Request tiket tidak boleh null");
     validateTicketFields(
-        ticket.ticketNumber(),
-        ticket.title(),
-        ticket.reporterName(),
-        ticket.category(),
-        ticket.priority());
+        req.ticketNumber(),
+        req.title(),
+        req.reporterName(),
+        req.categoryId(),
+        req.priority());
 
-    Ticket normalizedTicket = new Ticket(
-        ticket.id(),
-        normalize(ticket.ticketNumber()),
-        normalize(ticket.title()),
-        normalize(ticket.description()),
-        normalize(ticket.reporterName()),
-        normalize(ticket.category()),
-        normalize(ticket.priority()),
-        normalize(ticket.status()),
-        ticket.createdAt());
+    Category category = categoryRepository.findById(req.categoryId())
+        .orElseThrow(() -> new EntityNotFoundException("Category dengan ID " + req.categoryId() + " tidak ditemukan"));
 
-    return repository.create(normalizedTicket);
+    Ticket.Status resolvedStatus = req.status() == null ? Ticket.Status.OPEN : req.status();
+
+    Ticket newTicket = new Ticket(
+        category,
+        normalize(req.ticketNumber()),
+        normalize(req.title()),
+        normalize(req.description()),
+        normalize(req.reporterName()),
+        req.priority(),
+        resolvedStatus);
+
+    return ticketRepository.save(newTicket);
   }
 
   @TrackExecutionTime
-  public ConcurrentMap<Long, Ticket> findAll() {
-    return repository.findAll();
+  @Transactional(readOnly = true)
+  public List<Ticket> findAll() {
+    return ticketRepository.findAllByOrderByIdAsc();
   }
 
   @TrackExecutionTime
+  @Transactional
   public Optional<Ticket> update(
       long id,
       String ticketNumber,
       String title,
       String description,
       String reporterName,
-      String category,
-      String priority,
-      String status) {
+      Long categoryId,
+      Ticket.Priority priority,
+      Ticket.Status status) {
     validateId(id);
-    validateTicketFields(ticketNumber, title, reporterName, category, priority);
+    validateTicketFields(ticketNumber, title, reporterName, categoryId, priority);
 
-    return repository.findById(id).flatMap(existing -> {
-      Ticket replacement = new Ticket(
-          id,
-          normalize(ticketNumber),
-          normalize(title),
-          normalize(description),
-          normalize(reporterName),
-          normalize(category),
-          normalize(priority),
-          normalize(status),
-          existing.createdAt());
+    if (status == null) {
+      throw new IllegalArgumentException("Status wajib diisi");
+    }
 
-      return repository.update(replacement);
+    return ticketRepository.findById(id).map(existing -> {
+      Category category = categoryRepository.findById(categoryId)
+          .orElseThrow(() -> new EntityNotFoundException("Category dengan ID " + categoryId + " tidak ditemukan"));
+
+      existing.setCategory(category);
+      existing.setTicketNumber(normalize(ticketNumber));
+      existing.setTitle(normalize(title));
+      existing.setDescription(normalize(description));
+      existing.setReporterName(normalize(reporterName));
+      existing.setPriority(priority);
+      existing.setStatus(status);
+
+      return existing;
     });
   }
 
   @TrackExecutionTime
-  public boolean deleteById(long id) {
+  @Transactional
+  public void deleteById(long id) {
     validateId(id);
-    return repository.deleteById(id);
+    if (!ticketRepository.existsById(id)) {
+      throw new EntityNotFoundException("Ticket dengan ID " + id + " tidak ditemukan");
+    }
+    ticketRepository.deleteById(id);
   }
 
   // ======== Helper methods
@@ -122,8 +145,8 @@ public class TicketService {
       String ticketNumber,
       String title,
       String reporterName,
-      String category,
-      String priority) {
+      Long categoryId,
+      Ticket.Priority priority) {
     if (isBlank(ticketNumber)) {
       throw new IllegalArgumentException("Nomor tiket wajib diisi");
     }
@@ -133,10 +156,10 @@ public class TicketService {
     if (isBlank(reporterName)) {
       throw new IllegalArgumentException("Nama pelapor wajib diisi");
     }
-    if (isBlank(category)) {
-      throw new IllegalArgumentException("Category wajib diisi");
+    if (categoryId == null || categoryId <= 0) {
+      throw new IllegalArgumentException("Category wajib diisi dan harus positif");
     }
-    if (isBlank(priority)) {
+    if (priority == null) {
       throw new IllegalArgumentException("Prioritas wajib diisi");
     }
   }

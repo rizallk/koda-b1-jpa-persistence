@@ -1,75 +1,84 @@
 package com.koda.kodaticket.category.service;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentMap;
 
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.koda.kodaticket.category.exception.InvalidCategoryRequestException;
 import com.koda.kodaticket.category.model.Category;
 import com.koda.kodaticket.category.repository.CategoryRepository;
 import com.koda.kodaticket.common.aspect.TrackExecutionTime;
+import com.koda.kodaticket.ticket.repository.TicketRepository;
 
+import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 
 @Service
 @RequiredArgsConstructor
 public class CategoryService {
-  private final CategoryRepository repository;
+  private final CategoryRepository categoryRepository;
+  private final TicketRepository ticketRepository;
 
   @TrackExecutionTime
-  public Optional<Category> findById(long id) {
+  @Transactional(readOnly = true)
+  public Optional<Category> findById(Long id) {
     validateId(id);
-    return repository.findById(id);
+    return categoryRepository.findById(id);
   }
 
   @TrackExecutionTime
-  public Category create(Category ticket) {
-    Objects.requireNonNull(ticket, "Category tidak boleh null");
-    validateCategoryFields(
-        ticket.name());
+  @Transactional(readOnly = true)
+  public List<Category> findAll() {
+    return categoryRepository.findAll(Sort.by(Sort.Direction.ASC, Category::getId));
+  }
+
+  @TrackExecutionTime
+  @Transactional
+  public Category create(Category category) {
+    Objects.requireNonNull(category, "Category tidak boleh null");
+    validateCategoryFields(category.getName());
 
     Category normalizedCategory = new Category(
-        ticket.id(),
-        normalize(ticket.name()),
-        normalize(ticket.description()));
+        normalize(category.getName()),
+        normalize(category.getDescription()));
 
-    return repository.create(normalizedCategory);
+    return categoryRepository.save(normalizedCategory);
   }
 
   @TrackExecutionTime
-  public ConcurrentMap<Long, Category> findAll() {
-    return repository.findAll();
-  }
-
-  @TrackExecutionTime
-  public Optional<Category> update(
-      long id,
-      String name,
-      String description) {
+  @Transactional
+  public Category update(Long id, String name, String description) {
     validateId(id);
     validateCategoryFields(name);
 
-    return repository.findById(id).flatMap(existing -> {
-      Category replacement = new Category(
-          id,
-          normalize(name),
-          normalize(description));
+    Category existing = categoryRepository.findById(id)
+        .orElseThrow(() -> new EntityNotFoundException("Category tidak ditemukan"));
 
-      return repository.update(replacement);
-    });
+    existing.setName(normalize(name));
+    existing.setDescription(normalize(description));
+
+    return categoryRepository.save(existing);
   }
 
   @TrackExecutionTime
-  public boolean deleteById(long id) {
+  @Transactional
+  public void deleteById(Long id) {
     validateId(id);
-    return repository.deleteById(id);
+    if (!categoryRepository.existsById(id)) {
+      throw new EntityNotFoundException("Category dengan ID " + id + " tidak ditemukan");
+    }
+    if (ticketRepository.existsByCategoryId(id)) {
+      throw new IllegalStateException("Category masih digunakan oleh tiket dan tidak dapat dihapus");
+    }
+    categoryRepository.deleteById(id);
   }
 
   // ======== Helper methods
-  private void validateCategoryFields(
-      String name) {
+  private void validateCategoryFields(String name) {
     if (isBlank(name)) {
       throw new IllegalArgumentException("Nama category wajib diisi");
     }
@@ -83,9 +92,9 @@ public class CategoryService {
     return value == null ? null : value.strip();
   }
 
-  private void validateId(long id) {
-    if (id <= 0) {
-      throw new InvalidCategoryRequestException("Category ID <= 0");
+  private void validateId(Long id) {
+    if (id == null || id <= 0) {
+      throw new InvalidCategoryRequestException("Category ID harus lebih besar dari 0");
     }
   }
 }

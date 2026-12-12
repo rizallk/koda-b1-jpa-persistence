@@ -27,9 +27,9 @@ public interface CategoryDto {
 
     public static response from(Category category) {
       return new response(
-          category.id(),
-          category.name(),
-          category.description());
+          category.getId(),
+          category.getName(),
+          category.getDescription());
     }
   }
 

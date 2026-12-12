@@ -1,1 +1,3 @@
 CREATE DATABASE koda_ticket;
+
+-- DROP DATABASE IF EXISTS koda_ticket WITH (FORCE);

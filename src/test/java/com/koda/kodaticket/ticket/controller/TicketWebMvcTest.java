@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.Optional;
@@ -16,8 +17,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.koda.kodaticket.category.model.Category;
 import com.koda.kodaticket.ticket.model.Ticket;
 import com.koda.kodaticket.ticket.service.TicketService;
 
@@ -36,16 +39,20 @@ public class TicketWebMvcTest {
   private TicketService ticketService;
 
   private Ticket sampleTicket() {
-    return new Ticket(
-        1L,
+    Category category = new Category("BILLING", "Kategori tagihan dan pembayaran");
+    ReflectionTestUtils.setField(category, "id", 1L);
+
+    Ticket ticket = new Ticket(
+        category,
         "TKT-2026-004",
         "Tagihan bulanan terpotong dua kali",
         "Pembayaran otomatis melalui virtual account tercatat ganda pada mutasi bulan ini.",
         "Dewi Lestari",
-        "BILLING",
-        "HIGH",
-        "CLOSED",
-        null);
+        Ticket.Priority.HIGH,
+        Ticket.Status.CLOSED);
+    ReflectionTestUtils.setField(ticket, "id", 1L);
+
+    return ticket;
   }
 
   // UJI CORRELATION ID
@@ -56,7 +63,10 @@ public class TicketWebMvcTest {
     mockMvc.perform(get(ENDPOINT))
         .andExpect(status().isOk())
         .andExpect(header().exists(CORRELATION_ID_HEADER))
-        .andExpect(header().string(CORRELATION_ID_HEADER, not(emptyOrNullString())));
+        .andExpect(header().string(CORRELATION_ID_HEADER, not(emptyOrNullString())))
+        .andExpect(jsonPath("$.id").value(1))
+        .andExpect(jsonPath("$.category.id").value(1))
+        .andExpect(jsonPath("$.category.name").value("BILLING"));
   }
 
   @Test

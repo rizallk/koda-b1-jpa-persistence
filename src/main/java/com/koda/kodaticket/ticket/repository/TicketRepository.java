@@ -2,22 +2,34 @@ package com.koda.kodaticket.ticket.repository;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentMap;
+
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
 
 import com.koda.kodaticket.ticket.model.Ticket;
 
-public interface TicketRepository {
-  Optional<Ticket> findById(long id);
+public interface TicketRepository extends JpaRepository<Ticket, Long> {
+    @EntityGraph(attributePaths = "category")
+    Optional<Ticket> findWithCategoryById(Long id);
 
-  ConcurrentMap<Long, Ticket> findAll();
+    @EntityGraph(attributePaths = "category")
+    List<Ticket> findAllByOrderByIdAsc();
 
-  List<Ticket> findAfter(long afterId, int limit);
+    @EntityGraph(attributePaths = "category")
+    List<Ticket> findByIdGreaterThanOrderByIdAsc(Long afterId, Pageable pageable);
 
-  Ticket create(Ticket ticket);
+    @EntityGraph(attributePaths = "category")
+    List<Ticket> findByCategoryIdAndIdGreaterThanOrderByIdAsc(
+            Long categoryId, Long afterId, Pageable pageable);
 
-  boolean insertIfAbsent(Ticket ticket);
+    @EntityGraph(attributePaths = "category")
+    List<Ticket> findByTitleContainingIgnoreCaseAndIdGreaterThanOrderByIdAsc(
+            String title, Long afterId, Pageable pageable);
 
-  Optional<Ticket> update(Ticket ticket);
+    boolean existsByTicketNumberIgnoreCase(String ticketNumber);
 
-  boolean deleteById(long id);
+    boolean existsByTicketNumberIgnoreCaseAndIdNot(String ticketNumber, Long id);
+
+    boolean existsByCategoryId(Long categoryId);
 }

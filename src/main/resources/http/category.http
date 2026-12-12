@@ -4,7 +4,7 @@
 GET {{baseUrl}}/categories/all
 
 ### Get ticket by id
-GET {{baseUrl}}/categories/1
+GET {{baseUrl}}/categories/7
 
 ### Add ticket
 POST {{baseUrl}}/categories
@@ -25,4 +25,4 @@ Content-Type: application/json
 }
 
 ### Delete ticket
-DELETE {{baseUrl}}/categories/1
+DELETE {{baseUrl}}/categories/6

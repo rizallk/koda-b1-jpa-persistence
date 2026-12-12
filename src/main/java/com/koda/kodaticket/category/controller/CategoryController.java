@@ -1,10 +1,8 @@
 package com.koda.kodaticket.category.controller;
 
 import java.net.URI;
-import java.util.Map;
+import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.ConcurrentMap;
-import java.util.stream.Collectors;
 
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -62,10 +60,8 @@ public class CategoryController {
       @ApiResponse(responseCode = "200", description = "Categories found"),
   })
   @GetMapping("/all")
-  public ResponseEntity<ConcurrentMap<Long, CategoryDto.response>> findAll() {
-    ConcurrentMap<Long, CategoryDto.response> response = service.findAll().entrySet().stream()
-        .collect(Collectors.toConcurrentMap(Map.Entry::getKey, entry -> CategoryDto.response.from(entry.getValue())));
-
+  public ResponseEntity<List<CategoryDto.response>> findAll() {
+    List<CategoryDto.response> response = service.findAll().stream().map(CategoryDto.response::from).toList();
     return ResponseEntity.ok(response);
   }
 
@@ -82,7 +78,7 @@ public class CategoryController {
     URI location = ServletUriComponentsBuilder
         .fromCurrentRequest()
         .path("/{id}")
-        .buildAndExpand(createdCategory.id())
+        .buildAndExpand(createdCategory.getId())
         .toUri();
 
     return ResponseEntity.created(location).body(CategoryDto.response.from(createdCategory));
@@ -97,12 +93,8 @@ public class CategoryController {
   @PutMapping("/{id}")
   public ResponseEntity<CategoryDto.response> update(@PathVariable @Positive long id,
       @Valid @RequestBody CategoryDto.updateRequest req) {
-    return ResponseEntity.of(
-        service.update(
-            id,
-            req.name(),
-            req.description())
-            .map(CategoryDto.response::from));
+    Category updatedCategory = service.update(id, req.name(), req.description());
+    return ResponseEntity.ok(CategoryDto.response.from(updatedCategory));
   }
 
   @Operation(summary = "Delete Category")
@@ -113,15 +105,8 @@ public class CategoryController {
   @DeleteMapping("/{id}")
   public ResponseEntity<Void> delete(
       @PathVariable @Positive long id) {
-    boolean deleted = service.deleteById(id);
+    service.deleteById(id);
 
-    return deleted ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
+    return ResponseEntity.noContent().build();
   }
-
-  // =======================================
-  // @ExceptionHandler(CategoryRuleViolationException.class)
-  // public ResponseEntity<Map<String, String>>
-  // handleBusinessRule(CategoryRuleViolationException e) {
-  // return ResponseEntity.status(422).body(Map.of("message", e.getMessage()));
-  // }
 }
